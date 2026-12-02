@@ -9,10 +9,15 @@ use crate::exec::work_dir::WorkDirManager;
 use crate::exec::work_list::WorkList;
 use crate::graph::planner::BuildPlan;
 use crate::graph::task::Task;
+use crate::quiet::{Quiet, info};
 
 /// Run a build plan to completion.
-pub fn conduct_build(plan: &BuildPlan, build_cache: &Arc<BuildCache>) -> Result<(), io::Error> {
-    let command_logger = CommandLogger::default();
+pub fn conduct_build(
+    plan: &BuildPlan,
+    build_cache: &Arc<BuildCache>,
+    quiet: Quiet,
+) -> Result<(), io::Error> {
+    let command_logger = CommandLogger::new(quiet);
 
     fs::create_dir_all("out")?;
 
@@ -42,6 +47,7 @@ pub fn conduct_build(plan: &BuildPlan, build_cache: &Arc<BuildCache>) -> Result<
                 work_list_condvar,
                 build_cache,
                 &command_logger,
+                quiet,
             )
         });
     }
@@ -60,6 +66,7 @@ fn run_worker(
     work_list_condvar: Arc<Condvar>,
     build_cache: Arc<BuildCache>,
     command_logger: &CommandLogger,
+    quiet: Quiet,
 ) {
     let work_dir = WorkDirManager::new(worker_id);
 
@@ -72,7 +79,7 @@ fn run_worker(
         let mut task = task.lock().unwrap();
 
         let build_result =
-            check_cache_or_build_now(&mut task, &build_cache, &work_dir, command_logger);
+            check_cache_or_build_now(&mut task, &build_cache, &work_dir, command_logger, quiet);
 
         // Remove from running tasks
         let mut work_list = work_list.lock().unwrap();
@@ -108,11 +115,18 @@ fn check_cache_or_build_now(
     build_cache: &Arc<BuildCache>,
     work_dir: &WorkDirManager,
     command_logger: &CommandLogger,
+    quiet: Quiet,
 ) -> Result<(), io::Error> {
     if build_cache.retrieve_outputs(&task.rule)? {
-        println!("[{}] Retrieved outputs from cache", task.rule.name);
+        info!(quiet, "[{}] Retrieved outputs from cache", task.rule.name);
     } else {
-        build_rule(&task.rule, work_dir, command_logger, build_cache.env())?;
+        build_rule(
+            &task.rule,
+            work_dir,
+            command_logger,
+            build_cache.env(),
+            quiet,
+        )?;
         build_cache.insert_outputs(&task.rule)?;
     }
 

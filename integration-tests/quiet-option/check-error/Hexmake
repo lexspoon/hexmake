@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "name": "misplaced",
+      "inputs": [],
+      "outputs": [
+        "misplaced.txt"
+      ],
+      "commands": [
+        "touch misplaced.txt"
+      ]
+    }
+  ]
+}

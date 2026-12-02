@@ -1,0 +1,18 @@
+#!/bin/sh
+#
+# An example of the `-q` option for Hexmake.
+# This script builds a binary in quiet mode and then runs it.
+
+set -e
+
+# Find the directory this script is in.
+script_dir=$(dirname "$0")
+
+# Build the dependency, in quiet mode. Change directories to
+# run the build, because Hexmake has many paths that are relative
+# to the current directory.
+(cd "$script_dir" && "${HEXMAKE:-hexmake}" -q add)
+
+# Now run the binary, passing through arguments, in the
+# original directory the script was run from.
+exec "$script_dir/out/add" "$@"

@@ -8,6 +8,7 @@ mod exec;
 mod file_system;
 mod graph;
 mod lock;
+mod quiet;
 
 use clap::Parser;
 use fs_err::read_to_string;
@@ -26,6 +27,7 @@ use crate::exec::conductor::conduct_build;
 use crate::file_system::posix::PosixFileSystem;
 use crate::graph::planner::plan_build;
 use crate::lock::obtain_lock;
+use crate::quiet::Quiet;
 
 fn main() {
     if let Err(error) = main_internal() {
@@ -35,6 +37,7 @@ fn main() {
 
 fn main_internal() -> Result<(), Error> {
     let args: Args = Args::parse();
+    let quiet = Quiet(args.quiet);
     let hexmake_file: HexmakeFile = load_hexmake_file();
     check_file(&hexmake_file)?;
 
@@ -42,14 +45,14 @@ fn main_internal() -> Result<(), Error> {
         list_targets(&hexmake_file);
     }
 
-    let _hex_lock = obtain_lock()?;
+    let _hex_lock = obtain_lock(quiet)?;
     let plan = plan_build(&hexmake_file, &args.targets)?;
     let env = get_environment(&hexmake_file);
 
     let vfs = Box::new(PosixFileSystem::default());
     let build_cache = Arc::new(BuildCache::new(env, vfs)?);
 
-    Ok(conduct_build(&plan, &build_cache)?)
+    Ok(conduct_build(&plan, &build_cache, quiet)?)
 }
 
 /// Load and parse the Hexmake file

@@ -45,4 +45,8 @@ pub struct Args {
     /// List available targets and exit
     #[arg(long)]
     pub list_targets: bool,
+
+    /// Print nothing unless an error occurs
+    #[arg(short, long)]
+    pub quiet: bool,
 }

@@ -6,6 +6,7 @@ use std::{env, io};
 use crate::ast::hexmake_file::HexRule;
 use crate::exec::command_logger::CommandLogger;
 use crate::exec::work_dir::WorkDirManager;
+use crate::quiet::{Quiet, info};
 
 /// Build the given rule right now. Assume that all of its
 /// dependencies have been built and are available in `out`.
@@ -14,6 +15,7 @@ pub fn build_rule(
     work_dir: &WorkDirManager,
     command_logger: &CommandLogger,
     env_vars: &Arc<BTreeMap<Arc<String>, Arc<String>>>,
+    quiet: Quiet,
 ) -> io::Result<()> {
     let rule_name = &rule.name;
 
@@ -33,7 +35,7 @@ pub fn build_rule(
     let shell = env::var("SHELL").unwrap_or("sh".to_string());
 
     for command in &rule.commands {
-        println!("[{rule_name}] Running: {}", command);
+        info!(quiet, "[{rule_name}] Running: {}", command);
 
         // Spawn the command and buffer its output
         let output = Command::new(&shell)

@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "name": "broken",
+      "inputs": [],
+      "outputs": [
+        "out/broken.txt"
+      ],
+      "commands": [
+        "echo before-failure",
+        "echo failure-stdout; echo failure-stderr >&2; exit 1",
+        "touch out/broken.txt"
+      ]
+    }
+  ]
+}

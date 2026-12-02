@@ -87,6 +87,9 @@ Options:
       --list-targets
           List available targets and exit
 
+  -q, --quiet
+          Print nothing unless an error occurs
+
   -h, --help
           Print help (see a summary with '-h')
 
@@ -126,6 +129,7 @@ Arguments:
 
 Options:
       --list-targets  List available targets and exit
+  -q, --quiet         Print nothing unless an error occurs
   -h, --help          Print help (see more with '--help')
   -V, --version       Print version
 "#;

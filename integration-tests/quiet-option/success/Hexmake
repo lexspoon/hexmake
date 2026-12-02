@@ -1,0 +1,30 @@
+{
+  "rules": [
+    {
+      "name": "first",
+      "inputs": [],
+      "outputs": [
+        "out/first.txt"
+      ],
+      "commands": [
+        "echo first-stdout",
+        "echo first-stderr >&2",
+        "echo first > out/first.txt"
+      ]
+    },
+    {
+      "name": "second",
+      "inputs": [
+        "out/first.txt"
+      ],
+      "outputs": [
+        "out/second.txt"
+      ],
+      "commands": [
+        "echo second-stdout",
+        "cat out/first.txt > out/second.txt",
+        "echo second >> out/second.txt"
+      ]
+    }
+  ]
+}

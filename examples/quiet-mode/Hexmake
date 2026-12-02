@@ -1,0 +1,19 @@
+{
+  "env": [
+    "PATH"
+  ],
+  "rules": [
+    {
+      "name": "add",
+      "inputs": [
+        "src/add.c"
+      ],
+      "outputs": [
+        "out/add"
+      ],
+      "commands": [
+        "cc -o out/add src/add.c"
+      ]
+    }
+  ]
+}

@@ -1,17 +1,21 @@
 use fs_err::{File, create_dir_all};
 
 use crate::error::Error;
+use crate::quiet::{Quiet, info};
 use std::thread::sleep;
 use std::time::Duration;
 
 /// Obtain a lock on the output directory, pausing if necessary.
 /// Returns the lock file, which holds the lock until dropped.
-pub fn obtain_lock() -> Result<File, Error> {
+pub fn obtain_lock(quiet: Quiet) -> Result<File, Error> {
     if let Some(file) = try_lock()? {
         return Ok(file);
     }
 
-    println!("Waiting on another Hexmake instance that is already running.");
+    info!(
+        quiet,
+        "Waiting on another Hexmake instance that is already running."
+    );
 
     // Loop with exponential backoff
     let mut delay = Duration::from_millis(50);
