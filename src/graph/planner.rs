@@ -6,8 +6,9 @@ use crate::ast::hexmake_file::{HexRule, HexmakeFile, RuleName};
 use crate::graph::task::Task;
 
 /// Make a plan for building the given targets.
-/// The targets can be either the names of outputs or
-/// the names of rules.
+/// The targets can be the names of outputs, the names of rules,
+/// or prefixes of rule names. A prefix `foo` selects every rule
+/// whose name starts with `foo/`.
 pub fn plan_build(hex_file: &HexmakeFile, targets: &Vec<Arc<String>>) -> Result<BuildPlan, String> {
     Planner::new(hex_file).plan(targets)
 }
@@ -22,6 +23,10 @@ struct Planner {
     target_rules: BTreeSet<RuleName>,
     rule_map: BTreeMap<RuleName, Arc<HexRule>>,
     rule_by_output: BTreeMap<HexPath, Arc<HexRule>>,
+    /// For each prefix of a rule name that is followed by a slash, the rules
+    /// with that prefix. A rule named `test/unit/foo` is listed under both
+    /// `test` and `test/unit`.
+    rules_by_prefix: BTreeMap<String, Vec<Arc<HexRule>>>,
     task_for_rule: BTreeMap<RuleName, Arc<Mutex<Task>>>,
 }
 
@@ -30,11 +35,18 @@ impl Planner {
         let target_rules: BTreeSet<RuleName> = BTreeSet::new();
         let mut rule_map = BTreeMap::new();
         let mut rule_by_output = BTreeMap::new();
+        let mut rules_by_prefix: BTreeMap<String, Vec<Arc<HexRule>>> = BTreeMap::new();
 
         for rule in &hex_file.rules {
             rule_map.insert(rule.name.clone(), rule.clone());
             for output in &rule.outputs {
                 rule_by_output.insert(output.clone(), rule.clone());
+            }
+            for (slash_index, _) in rule.name.match_indices('/') {
+                rules_by_prefix
+                    .entry(rule.name[..slash_index].to_string())
+                    .or_default()
+                    .push(rule.clone());
             }
         }
 
@@ -43,14 +55,15 @@ impl Planner {
             target_rules,
             rule_map,
             rule_by_output,
+            rules_by_prefix,
             task_for_rule,
         }
     }
 
     fn plan(mut self, targets: &Vec<Arc<String>>) -> Result<BuildPlan, String> {
         for target in targets {
-            let target_rule_name = self.plan_one_target(target, &BTreeSet::new())?;
-            self.target_rules.insert(target_rule_name);
+            let target_rule_names = self.plan_one_target(target, &BTreeSet::new())?;
+            self.target_rules.extend(target_rule_names);
         }
 
         Ok(BuildPlan {
@@ -60,25 +73,27 @@ impl Planner {
     }
 
     /// Plan the build for one target, updating the fields of the
-    /// planner as it goes. Return the rule name for building the
-    /// one requested target.
+    /// planner as it goes. Return the names of the rules for building
+    /// the one requested target.
     fn plan_one_target(
         &mut self,
         target: &Arc<String>,
         rules_in_progress: &BTreeSet<RuleName>,
-    ) -> Result<RuleName, String> {
+    ) -> Result<Vec<RuleName>, String> {
         let target_as_path = HexPath::try_from(target.as_str()).unwrap();
-        let rule = self.rule_for_target(target, target_as_path)?;
+        let rules = self.rule_for_target(target, target_as_path)?;
 
-        if rules_in_progress.contains(&rule.name) {
-            return Err(format!("Rule cycle involving rule `{}`", rule.name));
+        for rule in &rules {
+            if rules_in_progress.contains(&rule.name) {
+                return Err(format!("Rule cycle involving rule `{}`", rule.name));
+            }
+
+            if !self.task_for_rule.contains_key(&rule.name) {
+                self.plan_task_for_rule(rule, rules_in_progress)?;
+            }
         }
 
-        if !self.task_for_rule.contains_key(&rule.name) {
-            self.plan_task_for_rule(&rule, rules_in_progress)?;
-        }
-
-        Ok(rule.name.clone())
+        Ok(rules.iter().map(|rule| rule.name.clone()).collect())
     }
 
     /// Build a task for this rule. Recursively plan
@@ -97,9 +112,10 @@ impl Planner {
         // Add subtasks for inputs
         for input in &rule.inputs {
             if input.is_output() {
-                let input_rule_name = self.plan_one_target(&input.path, &rules_in_progress)?;
-                let sub_task = &self.task_for_rule[&input_rule_name];
-                Task::add_dependency(&task, sub_task);
+                for input_rule_name in self.plan_one_target(&input.path, &rules_in_progress)? {
+                    let sub_task = &self.task_for_rule[&input_rule_name];
+                    Task::add_dependency(&task, sub_task);
+                }
             }
         }
 
@@ -108,28 +124,34 @@ impl Planner {
         Ok(())
     }
 
-    /// Choose the rule that should run for the given target specified by the caller.
+    /// Choose the rules that should run for the given target specified by the caller.
     /// The priority order is:
     /// 1. If it's an output, then find the rule that produces that output.
     ///    Anything starting with "out/" is an output.
     /// 2. If it's the name of a rule, then return that rule.
+    /// 3. If it's a prefix of rule names, followed by a slash, then return
+    ///    all rules with that prefix.
     fn rule_for_target(
-        &mut self,
+        &self,
         target: &Arc<String>,
         target_as_path: HexPath,
-    ) -> Result<Arc<HexRule>, String> {
+    ) -> Result<Vec<Arc<HexRule>>, String> {
+        // If it's an output, then find the rule that builds it
         if target_as_path.is_output() {
-            // It's an output. Find the rule that goes with it.
-            return self
-                .rule_by_output
-                .get(&target_as_path)
-                .cloned()
-                .ok_or_else(|| format!("No rule exists to build `{target}`"));
+            return match self.rule_by_output.get(&target_as_path) {
+                Some(rule) => Ok(vec![rule.clone()]),
+                None => Err(format!("No rule exists to build `{target}`")),
+            };
         }
 
-        // If it's not an output, it must be a rule name
+        // Check if it's a rule name
         if let Some(rule) = self.rule_map.get(&RuleName::from(target)) {
-            return Ok(rule.clone());
+            return Ok(vec![rule.clone()]);
+        }
+
+        // Check if it's a prefix of rule names
+        if let Some(rules) = self.rules_by_prefix.get(target.as_str()) {
+            return Ok(rules.clone());
         }
 
         Err(format!("No rule exists named `{target}`"))
@@ -139,7 +161,6 @@ impl Planner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::hexmake_file::{HexRule, HexmakeFile};
     use indoc::indoc;
     use itertools::join;
     use pretty_assertions::assert_eq;
@@ -217,31 +238,24 @@ mod tests {
 
     #[test]
     fn test_rule_with_multiple_outputs() {
-        let hexmake_file = HexmakeFile {
-            env: vec![],
-            rules: vec![
-                HexRule {
-                    name: "foo".into(),
-                    outputs: vec![HexPath::try_from("out/foo").unwrap()],
-                    inputs: vec![
-                        HexPath::try_from("out/foo.c").unwrap(),
-                        HexPath::try_from("out/bar.c").unwrap(),
-                    ],
-                    commands: vec!["gcc -o out/foo out/foo.c out/bar.c".into()],
+        let hexmake_file = parse_hexmake_file(indoc! {r#"
+            {
+              "rules": [
+                {
+                  "name": "foo",
+                  "outputs": ["out/foo"],
+                  "inputs": ["out/foo.c", "out/bar.c"],
+                  "commands": ["gcc -o out/foo out/foo.c out/bar.c"]
+                },
+                {
+                  "name": "gensources",
+                  "outputs": ["out/foo.c", "out/bar.c"],
+                  "inputs": [],
+                  "commands": ["scripts/gensources"]
                 }
-                .into(),
-                HexRule {
-                    name: "gensources".into(),
-                    outputs: vec![
-                        HexPath::try_from("out/foo.c").unwrap(),
-                        HexPath::try_from("out/bar.c").unwrap(),
-                    ],
-                    inputs: vec![],
-                    commands: vec!["scripts/gensources".into()],
-                }
-                .into(),
-            ],
-        };
+              ]
+            }
+        "#});
 
         let build_plan = plan_build(&hexmake_file, &vec!["foo".to_string().into()]);
 
@@ -288,25 +302,24 @@ mod tests {
 
     #[test]
     fn test_cycle() {
-        let hexmake_file = HexmakeFile {
-            env: vec![],
-            rules: vec![
-                HexRule {
-                    name: "foo".into(),
-                    outputs: vec![HexPath::try_from("out/foo").unwrap()],
-                    inputs: vec![HexPath::try_from("out/bar").unwrap()],
-                    commands: vec!["echo foo".into()],
+        let hexmake_file = parse_hexmake_file(indoc! {r#"
+            {
+              "rules": [
+                {
+                  "name": "foo",
+                  "outputs": ["out/foo"],
+                  "inputs": ["out/bar"],
+                  "commands": ["echo foo"]
+                },
+                {
+                  "name": "bar",
+                  "outputs": ["out/bar"],
+                  "inputs": ["out/foo"],
+                  "commands": ["echo bar"]
                 }
-                .into(),
-                HexRule {
-                    name: "bar".into(),
-                    outputs: vec![HexPath::try_from("out/bar").unwrap()],
-                    inputs: vec![HexPath::try_from("out/foo").unwrap()],
-                    commands: vec!["echo bar".into()],
-                }
-                .into(),
-            ],
-        };
+              ]
+            }
+        "#});
 
         let build_plan = plan_build(&hexmake_file, &vec!["foo".to_string().into()]);
 
@@ -316,41 +329,152 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_rule_for_target() {
+        let hexmake_file = prefix_hexmake_file();
+        let planner = Planner::new(&hexmake_file);
+        let rules_for = |target: &str| -> String {
+            let target: Arc<String> = Arc::new(target.to_string());
+            let target_as_path = HexPath::try_from(target.as_str()).unwrap();
+            match planner.rule_for_target(&target, target_as_path) {
+                Ok(rules) => join(rules.iter().map(|rule| &rule.name), ", "),
+                Err(error) => error,
+            }
+        };
+
+        // An output
+        assert_eq!(rules_for("out/test/test1"), "test/test1");
+        assert_eq!(
+            rules_for("out/bogus"),
+            "No rule exists to build `out/bogus`"
+        );
+
+        // A rule name
+        assert_eq!(rules_for("test/test1"), "test/test1");
+
+        // A prefix, including rules nested more deeply
+        assert_eq!(rules_for("test"), "test/test1, test/test2, test/slow/test3");
+        assert_eq!(rules_for("test/slow"), "test/slow/test3");
+
+        // A rule name that is also a prefix selects only the rule
+        assert_eq!(rules_for("lint"), "lint");
+
+        // Neither a rule name nor a prefix
+        assert_eq!(rules_for("bogus"), "No rule exists named `bogus`");
+        assert_eq!(rules_for("tes"), "No rule exists named `tes`");
+    }
+
+    #[test]
+    fn test_plan_prefix() {
+        let hexmake_file = prefix_hexmake_file();
+
+        let build_plan = plan_build(&hexmake_file, &vec!["test".to_string().into()]);
+
+        assert_eq!(
+            build_plan_summary(&build_plan),
+            indoc! {r"
+              Task: lib
+                Used by tasks: test/test1, test/test2, test/slow/test3
+              Task: test/slow/test3
+                Depends on tasks: lib
+              Task: test/test1
+                Depends on tasks: lib
+              Task: test/test2
+                Depends on tasks: lib
+            "}
+        );
+        assert_eq!(
+            join(&build_plan.as_ref().unwrap().target_rules, ", "),
+            "test/slow/test3, test/test1, test/test2"
+        );
+
+        check_build_plan(&build_plan)
+    }
+
+    /// A Hexmake file with rules grouped by prefix
+    fn prefix_hexmake_file() -> HexmakeFile {
+        parse_hexmake_file(indoc! {r#"
+            {
+              "rules": [
+                {
+                  "name": "lib",
+                  "outputs": ["out/lib"],
+                  "inputs": [],
+                  "commands": ["touch out/lib"]
+                },
+                {
+                  "name": "test/test1",
+                  "outputs": ["out/test/test1"],
+                  "inputs": ["out/lib"],
+                  "commands": ["touch out/test/test1"]
+                },
+                {
+                  "name": "test/test2",
+                  "outputs": ["out/test/test2"],
+                  "inputs": ["out/lib"],
+                  "commands": ["touch out/test/test2"]
+                },
+                {
+                  "name": "test/slow/test3",
+                  "outputs": ["out/test/slow/test3"],
+                  "inputs": ["out/lib"],
+                  "commands": ["touch out/test/slow/test3"]
+                },
+                {
+                  "name": "lint",
+                  "outputs": ["out/lint"],
+                  "inputs": [],
+                  "commands": ["touch out/lint"]
+                },
+                {
+                  "name": "lint/extra",
+                  "outputs": ["out/lint/extra"],
+                  "inputs": [],
+                  "commands": ["touch out/lint/extra"]
+                }
+              ]
+            }
+        "#})
+    }
+
     /// A Hexmake file that compiles two C files into two binaries
     fn foo_bar_hexmake_file() -> HexmakeFile {
-        HexmakeFile {
-            env: vec![],
-            rules: vec![
-                HexRule {
-                    name: "foo".into(),
-                    outputs: vec![HexPath::try_from("out/foo").unwrap()],
-                    inputs: vec![HexPath::try_from("out/foo.o").unwrap()],
-                    commands: vec!["gcc -o out/foo out/foo.o".into()],
+        parse_hexmake_file(indoc! {r#"
+            {
+              "rules": [
+                {
+                  "name": "foo",
+                  "outputs": ["out/foo"],
+                  "inputs": ["out/foo.o"],
+                  "commands": ["gcc -o out/foo out/foo.o"]
+                },
+                {
+                  "name": "foo.o",
+                  "outputs": ["out/foo.o"],
+                  "inputs": ["foo.c"],
+                  "commands": ["gcc -o out/foo.o out/foo.c"]
+                },
+                {
+                  "name": "bar",
+                  "outputs": ["out/bar"],
+                  "inputs": ["out/bar.o"],
+                  "commands": ["gcc -o out/bar out/bar.o"]
+                },
+                {
+                  "name": "bar.o",
+                  "outputs": ["out/bar.o"],
+                  "inputs": ["bar.c"],
+                  "commands": ["gcc -o out/bar.o out/bar.c"]
                 }
-                .into(),
-                HexRule {
-                    name: "foo.o".into(),
-                    outputs: vec![HexPath::try_from("out/foo.o").unwrap()],
-                    inputs: vec![HexPath::try_from("foo.c").unwrap()],
-                    commands: vec!["gcc -o out/foo.o out/foo.c".into()],
-                }
-                .into(),
-                HexRule {
-                    name: "bar".into(),
-                    outputs: vec![HexPath::try_from("out/bar").unwrap()],
-                    inputs: vec![HexPath::try_from("out/bar.o").unwrap()],
-                    commands: vec!["gcc -o out/bar out/bar.o".into()],
-                }
-                .into(),
-                HexRule {
-                    name: "bar.o".into(),
-                    outputs: vec![HexPath::try_from("out/bar.o").unwrap()],
-                    inputs: vec![HexPath::try_from("bar.c").unwrap()],
-                    commands: vec!["gcc -o out/bar.o out/bar.c".into()],
-                }
-                .into(),
-            ],
-        }
+              ]
+            }
+        "#})
+    }
+
+    /// Parse a Hexmake file from JSON source
+    #[track_caller]
+    fn parse_hexmake_file(source: &str) -> HexmakeFile {
+        serde_json::from_str(source).unwrap()
     }
 
     /// Generate a string summary of a build plan for testing
