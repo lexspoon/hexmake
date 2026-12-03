@@ -48,6 +48,12 @@ pub struct RuleName {
     pub name: Arc<String>,
 }
 
+impl RuleName {
+    pub fn new(name: Arc<String>) -> RuleName {
+        RuleName { name }
+    }
+}
+
 impl Display for RuleName {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         write!(f, "{}", self.name)
@@ -64,15 +70,13 @@ impl From<String> for RuleName {
 
 impl From<&Arc<String>> for RuleName {
     fn from(name: &Arc<String>) -> Self {
-        RuleName { name: name.clone() }
+        RuleName::new(name.clone())
     }
 }
 
 impl From<&str> for RuleName {
     fn from(name: &str) -> Self {
-        RuleName {
-            name: Arc::new(name.to_string()),
-        }
+        RuleName::new(Arc::new(name.to_string()))
     }
 }
 

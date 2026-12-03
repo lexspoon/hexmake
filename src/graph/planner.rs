@@ -21,7 +21,7 @@ pub struct BuildPlan {
 struct Planner {
     target_rules: BTreeSet<RuleName>,
     rule_map: BTreeMap<RuleName, Arc<HexRule>>,
-    rule_by_output: BTreeMap<HexPath, RuleName>,
+    rule_by_output: BTreeMap<HexPath, Arc<HexRule>>,
     task_for_rule: BTreeMap<RuleName, Arc<Mutex<Task>>>,
 }
 
@@ -34,7 +34,7 @@ impl Planner {
         for rule in &hex_file.rules {
             rule_map.insert(rule.name.clone(), rule.clone());
             for output in &rule.outputs {
-                rule_by_output.insert(output.clone(), rule.name.clone());
+                rule_by_output.insert(output.clone(), rule.clone());
             }
         }
 
@@ -65,51 +65,74 @@ impl Planner {
     fn plan_one_target(
         &mut self,
         target: &Arc<String>,
-        targets_in_progress: &BTreeSet<RuleName>,
+        rules_in_progress: &BTreeSet<RuleName>,
     ) -> Result<RuleName, String> {
         let target_as_path = HexPath::try_from(target.as_str()).unwrap();
-        let rule_name = if target_as_path.is_output() {
-            // It's an output. Find the rule that goes with it.
-            match self.rule_by_output.get(&target_as_path) {
-                Some(rule_name) => rule_name.clone(),
-                None => return Err(format!("No rule exists to build `{target}`")),
-            }
-        } else {
-            // If it's not an output, it must be a rule name
-            RuleName::from(target)
-        };
+        let rule = self.rule_for_target(target, target_as_path)?;
 
-        if targets_in_progress.contains(&rule_name) {
-            return Err(format!("Rule cycle involving rule `{rule_name}`"));
+        if rules_in_progress.contains(&rule.name) {
+            return Err(format!("Rule cycle involving rule `{}`", rule.name));
         }
-        let mut targets_in_progress = targets_in_progress.clone();
-        targets_in_progress.insert(rule_name.clone());
 
-        if self.task_for_rule.contains_key(&rule_name) {
-            // There's already a task for this rule. There's nothing
-            // more to do.
-            return Ok(rule_name);
+        if !self.task_for_rule.contains_key(&rule.name) {
+            self.plan_task_for_rule(&rule, rules_in_progress)?;
         }
+
+        Ok(rule.name.clone())
+    }
+
+    /// Build a task for this rule. Recursively plan
+    /// and build tasks for its dependencies, too.
+    fn plan_task_for_rule(
+        &mut self,
+        rule: &Arc<HexRule>,
+        rules_in_progress: &BTreeSet<RuleName>,
+    ) -> Result<(), String> {
+        let mut rules_in_progress = rules_in_progress.clone();
+        rules_in_progress.insert(rule.name.clone());
 
         // Make a new task
-        let rule = match self.rule_map.get(&rule_name) {
-            Some(rule) => rule.clone(),
-            None => return Err(format!("No rule exists named `{rule_name}`")),
-        };
         let task = Arc::new(Mutex::new(Task::new(rule.clone())));
 
         // Add subtasks for inputs
         for input in &rule.inputs {
             if input.is_output() {
-                let input_rule_name = self.plan_one_target(&input.path, &targets_in_progress)?;
+                let input_rule_name = self.plan_one_target(&input.path, &rules_in_progress)?;
                 let sub_task = &self.task_for_rule[&input_rule_name];
                 Task::add_dependency(&task, sub_task);
             }
         }
 
-        self.task_for_rule.insert(rule_name.clone(), task);
+        self.task_for_rule.insert(rule.name.clone(), task);
 
-        Ok(rule_name)
+        Ok(())
+    }
+
+    /// Choose the rule that should run for the given target specified by the caller.
+    /// The priority order is:
+    /// 1. If it's an output, then find the rule that produces that output.
+    ///    Anything starting with "out/" is an output.
+    /// 2. If it's the name of a rule, then return that rule.
+    fn rule_for_target(
+        &mut self,
+        target: &Arc<String>,
+        target_as_path: HexPath,
+    ) -> Result<Arc<HexRule>, String> {
+        if target_as_path.is_output() {
+            // It's an output. Find the rule that goes with it.
+            return self
+                .rule_by_output
+                .get(&target_as_path)
+                .cloned()
+                .ok_or_else(|| format!("No rule exists to build `{target}`"));
+        }
+
+        // If it's not an output, it must be a rule name
+        if let Some(rule) = self.rule_map.get(&RuleName::from(target)) {
+            return Ok(rule.clone());
+        }
+
+        Err(format!("No rule exists named `{target}`"))
     }
 }
 

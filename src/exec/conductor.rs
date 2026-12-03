@@ -87,7 +87,7 @@ fn run_worker(
 
         // Shut down if an error happened
         if let Err(error) = build_result {
-            println!("[{}] {error}", &task.rule_name());
+            println!("[{}] {error}", task.rule_name());
 
             work_list.error_occurred = true;
             work_list.pending_tasks.clear();

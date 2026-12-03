@@ -1,3 +1,5 @@
+#![allow(clippy::manual_map)]
+
 mod args;
 mod ast;
 mod cache;
