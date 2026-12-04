@@ -1,0 +1,7 @@
+#!/bin/bash
+#
+# Run "tidy" tasks that modify the checked-in source code.
+# These should be run before any commit, and they are run
+# automatically via the top-level "test" script.
+
+./tidy-scripts/trim-lines

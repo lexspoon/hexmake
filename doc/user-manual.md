@@ -114,7 +114,7 @@ Save that file as `Hexmake`, and create the three input files.
   ```c
   #include "lib.h"
 
-  int sum(int a, int b) 
+  int sum(int a, int b)
   {
     return a+b;
   }
@@ -126,9 +126,9 @@ Save that file as `Hexmake`, and create the three input files.
   #include <stdio.h>
   #include <stdlib.h>
 
-  int main(int argc, char **argv) 
+  int main(int argc, char **argv)
   {
-    if (argc != 3) 
+    if (argc != 3)
       {
         printf("Usage: sum a b\n");
         return 2;
@@ -283,7 +283,7 @@ type OutputArtifact = string
 ```
 
 An OutputArtifact is a string that is formatted as
-a filesystem path starting with `out/`. 
+a filesystem path starting with `out/`.
 An example is `"out/c/main.o"`.
 
 ### Rule
@@ -297,7 +297,7 @@ type Rule = {
 }
 ```
 
-A Rule in a Hexmake file tells the tool how to build an output out of 
+A Rule in a Hexmake file tells the tool how to build an output out of
 
 ### RuleName
 
