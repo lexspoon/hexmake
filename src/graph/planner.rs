@@ -3,13 +3,14 @@ use std::sync::{Arc, Mutex};
 
 use crate::ast::hex_path::HexPath;
 use crate::ast::hexmake_file::{HexRule, HexmakeFile, RuleName};
+use crate::error::{Error, bad_request};
 use crate::graph::task::Task;
 
 /// Make a plan for building the given targets.
 /// The targets can be the names of outputs, the names of rules,
 /// or prefixes of rule names. A prefix `foo` selects every rule
 /// whose name starts with `foo/`.
-pub fn plan_build(hex_file: &HexmakeFile, targets: &Vec<Arc<String>>) -> Result<BuildPlan, String> {
+pub fn plan_build(hex_file: &HexmakeFile, targets: &Vec<Arc<String>>) -> Result<BuildPlan, Error> {
     Planner::new(hex_file).plan(targets)
 }
 
@@ -60,7 +61,7 @@ impl Planner {
         }
     }
 
-    fn plan(mut self, targets: &Vec<Arc<String>>) -> Result<BuildPlan, String> {
+    fn plan(mut self, targets: &Vec<Arc<String>>) -> Result<BuildPlan, Error> {
         for target in targets {
             let target_rule_names = self.plan_one_target(target, &BTreeSet::new())?;
             self.target_rules.extend(target_rule_names);
@@ -79,13 +80,13 @@ impl Planner {
         &mut self,
         target: &Arc<String>,
         rules_in_progress: &BTreeSet<RuleName>,
-    ) -> Result<Vec<RuleName>, String> {
+    ) -> Result<Vec<RuleName>, Error> {
         let target_as_path = HexPath::try_from(target.as_str()).unwrap();
         let rules = self.rule_for_target(target, target_as_path)?;
 
         for rule in &rules {
             if rules_in_progress.contains(&rule.name) {
-                return Err(format!("Rule cycle involving rule `{}`", rule.name));
+                return Err(bad_request!("Rule cycle involving rule `{}`", rule.name));
             }
 
             if !self.task_for_rule.contains_key(&rule.name) {
@@ -102,7 +103,7 @@ impl Planner {
         &mut self,
         rule: &Arc<HexRule>,
         rules_in_progress: &BTreeSet<RuleName>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Error> {
         let mut rules_in_progress = rules_in_progress.clone();
         rules_in_progress.insert(rule.name.clone());
 
@@ -135,12 +136,12 @@ impl Planner {
         &self,
         target: &Arc<String>,
         target_as_path: HexPath,
-    ) -> Result<Vec<Arc<HexRule>>, String> {
+    ) -> Result<Vec<Arc<HexRule>>, Error> {
         // If it's an output, then find the rule that builds it
         if target_as_path.is_output() {
             return match self.rule_by_output.get(&target_as_path) {
                 Some(rule) => Ok(vec![rule.clone()]),
-                None => Err(format!("No rule exists to build `{target}`")),
+                None => Err(bad_request!("No rule exists to build `{target}`")),
             };
         }
 
@@ -154,7 +155,7 @@ impl Planner {
             return Ok(rules.clone());
         }
 
-        Err(format!("No rule exists named `{target}`"))
+        Err(bad_request!("No rule exists named `{target}`"))
     }
 }
 
@@ -338,7 +339,7 @@ mod tests {
             let target_as_path = HexPath::try_from(target.as_str()).unwrap();
             match planner.rule_for_target(&target, target_as_path) {
                 Ok(rules) => join(rules.iter().map(|rule| &rule.name), ", "),
-                Err(error) => error,
+                Err(error) => error.to_string(),
             }
         };
 
@@ -478,10 +479,10 @@ mod tests {
     }
 
     /// Generate a string summary of a build plan for testing
-    fn build_plan_summary(build_plan: &Result<BuildPlan, String>) -> String {
+    fn build_plan_summary(build_plan: &Result<BuildPlan, Error>) -> String {
         let build_plan = match build_plan {
             Ok(build_plan) => build_plan,
-            Err(error) => return error.clone(),
+            Err(error) => return error.to_string(),
         };
 
         let mut result = String::new();
@@ -511,7 +512,7 @@ mod tests {
 
     /// Internal consistency checks for a build plan
     #[track_caller]
-    fn check_build_plan(build_plan: &Result<BuildPlan, String>) {
+    fn check_build_plan(build_plan: &Result<BuildPlan, Error>) {
         let build_plan = match build_plan {
             Ok(build_plan) => build_plan,
             Err(_error) => return,
