@@ -1,0 +1,14 @@
+{
+  "version": "0.2",
+  "dictionaryDefinitions": [
+    {
+      "name": "project-words",
+      "path": "./doc/development/words.txt",
+      "description": "Words used in this project",
+      "addWords": true
+    }
+  ],
+  "dictionaries": ["project-words"],
+  "useGitignore": true,
+  "ignorePaths": ["Cargo.lock"]
+}
