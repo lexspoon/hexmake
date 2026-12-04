@@ -5,8 +5,8 @@ use predicates::str::is_match;
 #[test]
 fn test_basics() {
     // Clear the output directory and cache
-    let _ = fs_err::remove_dir_all("integration-tests/output-not-in-out/out");
-    let _ = fs_err::remove_dir_all("integration-tests/output-not-in-out/.hex");
+    let _ = fs_err::remove_dir_all("integration-tests/output_not_in_out/out");
+    let _ = fs_err::remove_dir_all("integration-tests/output_not_in_out/.hex");
 
     // Try to build; it should error out
     hexmake_command()
@@ -30,6 +30,6 @@ trait CommandExt {
 
 impl CommandExt for Command {
     fn in_test_dir(&mut self) -> &mut Self {
-        self.current_dir("integration-tests/output-not-in-out")
+        self.current_dir("integration-tests/output_not_in_out")
     }
 }

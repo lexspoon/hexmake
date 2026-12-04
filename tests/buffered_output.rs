@@ -8,8 +8,8 @@ use regex::Regex;
 #[test]
 fn test_buffered_output_no_interleaving() {
     // Clear the output directory and cache
-    let _ = fs::remove_dir_all("integration-tests/buffered-output/out");
-    let _ = fs::remove_dir_all("integration-tests/buffered-output/.hex");
+    let _ = fs::remove_dir_all("integration-tests/buffered_output/out");
+    let _ = fs::remove_dir_all("integration-tests/buffered_output/.hex");
 
     // Run hexmake to build all three rules in parallel.
     let result = hexmake_command()
@@ -52,9 +52,9 @@ fn test_buffered_output_no_interleaving() {
     );
 
     // Verify output files were created
-    assert!(fs::metadata("integration-tests/buffered-output/out/rule1.txt").is_ok());
-    assert!(fs::metadata("integration-tests/buffered-output/out/rule2.txt").is_ok());
-    assert!(fs::metadata("integration-tests/buffered-output/out/rule3.txt").is_ok());
+    assert!(fs::metadata("integration-tests/buffered_output/out/rule1.txt").is_ok());
+    assert!(fs::metadata("integration-tests/buffered_output/out/rule2.txt").is_ok());
+    assert!(fs::metadata("integration-tests/buffered_output/out/rule3.txt").is_ok());
 }
 
 /// A command for running `hexmake`
@@ -70,6 +70,6 @@ trait CommandExt {
 
 impl CommandExt for Command {
     fn in_test_dir(&mut self) -> &mut Self {
-        self.current_dir("integration-tests/buffered-output")
+        self.current_dir("integration-tests/buffered_output")
     }
 }

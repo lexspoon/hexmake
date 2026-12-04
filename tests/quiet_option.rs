@@ -23,7 +23,7 @@ fn test_quiet_success() {
         .stderr("");
 
     assert_eq!(
-        fs::read_to_string("integration-tests/quiet-option/success/out/second.txt").unwrap(),
+        fs::read_to_string("integration-tests/quiet_option/success/out/second.txt").unwrap(),
         "first\nsecond\n"
     );
 
@@ -106,8 +106,8 @@ fn test_quiet_parse_error() {
 
 /// Clear the output directory and cache for one scenario
 fn clean_test_dir(scenario: &str) {
-    let _ = fs::remove_dir_all(format!("integration-tests/quiet-option/{scenario}/out"));
-    let _ = fs::remove_dir_all(format!("integration-tests/quiet-option/{scenario}/.hex"));
+    let _ = fs::remove_dir_all(format!("integration-tests/quiet_option/{scenario}/out"));
+    let _ = fs::remove_dir_all(format!("integration-tests/quiet_option/{scenario}/.hex"));
 }
 
 /// A command for running `hexmake`
@@ -123,6 +123,6 @@ trait CommandExt {
 
 impl CommandExt for Command {
     fn in_test_dir(&mut self, scenario: &str) -> &mut Self {
-        self.current_dir(format!("integration-tests/quiet-option/{scenario}"))
+        self.current_dir(format!("integration-tests/quiet_option/{scenario}"))
     }
 }
