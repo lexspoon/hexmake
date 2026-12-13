@@ -167,18 +167,58 @@ then attempt to build the given list of targets.
 
 At least one target must be supplied.
 
-A target can be in one of two forms:
+A target can be in one of three forms:
 
-* It can be the name of any rule in the Hexmake file.
 * It can be an output file, in which case it must start with `out/`.
+  Hexmake builds the rule that produces that file.
+* It can be the name of any rule in the Hexmake file.
+* It can be a prefix of rule names. A prefix `test` selects every rule
+  whose name starts with `test/`, such as `test/unit` and
+  `test/slow/integration`. This makes it easy to build a group of
+  related rules, such as all of the tests.
+
+If a target is both the name of a rule and a prefix of other rules,
+Hexmake builds only the rule with that exact name. For example, if there
+are rules `lint` and `lint/extra`, then `hexmake lint` builds just `lint`.
+
+## Progress output
+Hexmake reports its progress on standard error. The `--progress` option
+chooses how:
+
+* `auto`, the default. `live` if standard error is a terminal and `TERM`
+  is set to something other than `dumb`; otherwise `plain`.
+* `plain`. Print each command as it starts, then the command again with
+  how long it took, followed by its output, when it finishes.
+* `quiet`. Print nothing unless an error occurs. `-q` or `--quiet` is
+  the same as `--progress=quiet`.
+* `live`. Like `plain`, but instead of printing each command as it starts,
+  show status lines at the bottom of the terminal: one line for each rule
+  that is running, and a line counting how many rules are done. The status
+  lines are erased when the build finishes.
+* `live-quiet`. Show only the status lines, plus any errors.
+
+If `--progress` is not given, Hexmake uses the `HEXMAKE_PROGRESS`
+environment variable, if it is set, and otherwise `auto`. For example,
+`export HEXMAKE_PROGRESS=live-quiet` in a shell profile makes that the
+usual mode. The command line always wins: `-q` and `--progress` override
+`HEXMAKE_PROGRESS`.
+
+In every mode, a command that fails is printed along with its output.
+After the first failure, the output of commands that succeed is left out,
+so that the error is easy to find.
 
 ## Exit codes
 Hexmake returns the following exit codes:
 
 * 0\. The command ran successfully.
-* 1\. A build error occurred.
-* 2\. The invocation was wrong in some way, e.g. a bad Hexmake file or
-  a bad command-line argument.
+* 1\. The build failed, because a build command failed or an I/O error
+  occurred.
+* 2\. The invocation was wrong in some way, e.g. a bad command-line
+  argument, a target that matches no output, rule, or prefix, a bad value
+  in the `HEXMAKE_PROGRESS` environment variable, or a Hexmake file that
+  is missing, cannot be parsed, or is invalid.
+* 101\. Hexmake itself failed with an internal error.
+* 130\. The build was interrupted with Control-C.
 
 ## Concepts
 

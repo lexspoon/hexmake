@@ -1,8 +1,8 @@
-/// Print an error message and exit out
+/// Print an error message and exit with the given exit code
 macro_rules! error_exit {
-    ($fmt:literal $($arg:tt)*) => {{
-        println!($fmt $($arg)*);
-        std::process::exit(1)
+    ($code:expr, $fmt:literal $($arg:tt)*) => {{
+        eprintln!($fmt $($arg)*);
+        std::process::exit($code)
     }};
 }
 

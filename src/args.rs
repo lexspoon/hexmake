@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use clap::Parser;
 
+use crate::console::ProgressMode;
+
 /// Command-line arguments for Hexmake
 #[derive(Parser)]
 #[command(version)]
@@ -46,7 +48,11 @@ pub struct Args {
     #[arg(long)]
     pub list_targets: bool,
 
-    /// Print nothing unless an error occurs
-    #[arg(short, long)]
+    /// How to report progress while building. The default is `auto`
+    #[arg(long, value_enum)]
+    pub progress: Option<ProgressMode>,
+
+    /// Print nothing unless an error occurs. The same as --progress=quiet
+    #[arg(short, long, conflicts_with = "progress")]
     pub quiet: bool,
 }

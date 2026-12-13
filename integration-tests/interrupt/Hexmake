@@ -1,0 +1,15 @@
+{
+  "rules": [
+    {
+      "name": "slow",
+      "inputs": [],
+      "outputs": [
+        "out/slow.txt"
+      ],
+      "commands": [
+        "sleep 3",
+        "touch out/slow.txt"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "rules": [
+    {
+      "name": "first",
+      "inputs": [],
+      "outputs": [
+        "out/first.txt"
+      ],
+      "commands": [
+        "sleep 0.3; echo first-output",
+        "echo first > out/first.txt"
+      ]
+    },
+    {
+      "name": "second",
+      "inputs": [
+        "out/first.txt"
+      ],
+      "outputs": [
+        "out/second.txt"
+      ],
+      "commands": [
+        "echo second-output; cp out/first.txt out/second.txt"
+      ]
+    }
+  ]
+}

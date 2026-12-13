@@ -4,13 +4,13 @@ mod args;
 mod ast;
 mod cache;
 mod check;
+mod console;
 mod error;
 mod error_exit;
 mod exec;
 mod file_system;
 mod graph;
 mod lock;
-mod quiet;
 
 use clap::Parser;
 use fs_err::read_to_string;
@@ -23,23 +23,37 @@ use crate::args::Args;
 use crate::ast::hexmake_file::HexmakeFile;
 use crate::cache::build_cache::BuildCache;
 use crate::check::file::check_file;
+use crate::console::{Console, PROGRESS_ENV_VAR, ProgressMode};
 use crate::error::Error;
 use crate::error_exit::error_exit;
 use crate::exec::conductor::conduct_build;
 use crate::file_system::posix::PosixFileSystem;
 use crate::graph::planner::plan_build;
 use crate::lock::obtain_lock;
-use crate::quiet::Quiet;
 
 fn main() {
-    if let Err(error) = main_internal() {
-        error_exit!("Error: {}", error);
+    let args: Args = Args::parse();
+    let env_value = env::var(PROGRESS_ENV_VAR).ok();
+    let mode = match ProgressMode::choose(args.quiet, args.progress, env_value.as_deref()) {
+        Ok(mode) => mode,
+        Err(error) => {
+            // A bad invocation, like a bad command-line option
+            eprintln!("Error: {error}");
+            exit(2);
+        }
+    };
+    let console = match Console::install(mode) {
+        Ok(console) => console,
+        Err(error) => error_exit!(1, "Error: {}", error),
+    };
+
+    if let Err(error) = main_internal(&args, console) {
+        console.error(&format_args!("Error: {error}"));
+        exit(error.exit_code());
     }
 }
 
-fn main_internal() -> Result<(), Error> {
-    let args: Args = Args::parse();
-    let quiet = Quiet(args.quiet);
+fn main_internal(args: &Args, console: &'static Console) -> Result<(), Error> {
     let hexmake_file: HexmakeFile = load_hexmake_file();
     check_file(&hexmake_file)?;
 
@@ -47,14 +61,14 @@ fn main_internal() -> Result<(), Error> {
         list_targets(&hexmake_file);
     }
 
-    let _hex_lock = obtain_lock(quiet)?;
+    let _hex_lock = obtain_lock(console)?;
     let plan = plan_build(&hexmake_file, &args.targets)?;
     let env = get_environment(&hexmake_file);
 
     let vfs = Box::new(PosixFileSystem::default());
     let build_cache = Arc::new(BuildCache::new(env, vfs)?);
 
-    Ok(conduct_build(&plan, &build_cache, quiet)?)
+    Ok(conduct_build(&plan, &build_cache, console)?)
 }
 
 /// Load and parse the Hexmake file
@@ -62,13 +76,13 @@ fn load_hexmake_file() -> HexmakeFile {
     let hexmake_source = match read_to_string("Hexmake") {
         Ok(source) => source,
         Err(error) => {
-            error_exit!("Could not open Hexmake file: {}", error)
+            error_exit!(2, "Could not open Hexmake file: {}", error)
         }
     };
 
     let hexmake_file: HexmakeFile = match serde_json::from_str(&hexmake_source) {
         Ok(hexmake_file) => hexmake_file,
-        Err(error) => error_exit!("Could not parse Hexmake file: {}", error),
+        Err(error) => error_exit!(2, "Could not parse Hexmake file: {}", error),
     };
     hexmake_file
 }

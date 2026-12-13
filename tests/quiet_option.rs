@@ -38,8 +38,8 @@ fn test_quiet_success() {
         .stderr("");
 }
 
-/// A failing rule in quiet mode prints the failed command's output and the
-/// error, but not the progress output from before the failure.
+/// A failing rule in quiet mode prints the failed command, its output and
+/// the error, but not the progress output from before the failure.
 #[test]
 fn test_quiet_rule_error() {
     clean_test_dir("rule-error");
@@ -49,21 +49,24 @@ fn test_quiet_rule_error() {
         .arg("-q")
         .arg("broken")
         .assert()
-        .failure()
-        .stderr("");
+        .code(1)
+        .stdout("");
 
-    let stdout = String::from_utf8(result.get_output().stdout.clone()).unwrap();
-    let stdout = Regex::new(r"\.hex/work/[0-9]+")
+    let stderr = String::from_utf8(result.get_output().stderr.clone()).unwrap();
+    let stderr = Regex::new(r"\.hex/work/[0-9]+")
         .unwrap()
-        .replace_all(&stdout, ".hex/work/N")
+        .replace_all(&stderr, ".hex/work/N");
+    let stderr = Regex::new("after [0-9]+ms")
+        .unwrap()
+        .replace_all(&stderr, "after T")
         .to_string();
     assert_eq!(
-        stdout,
+        stderr,
         indoc! {r"
-            [broken] failure-stderr
-            [broken] failure-stdout
+            [broken] Failed after T: echo failure-stdout; echo failure-stderr >&2; exit 1
+            failure-stderr
+            failure-stdout
             [broken] Command failed!
-              Command: echo failure-stdout; echo failure-stderr >&2; exit 1
               Work directory: .hex/work/N
             Error: BUILD FAILED
         "}
@@ -81,9 +84,9 @@ fn test_quiet_check_error() {
         .arg("-q")
         .arg("misplaced")
         .assert()
-        .failure()
-        .stdout("Error: Output `misplaced.txt` is not in `out/`\n")
-        .stderr("");
+        .code(2)
+        .stderr("Error: Output `misplaced.txt` is not in `out/`\n")
+        .stdout("");
 }
 
 /// A Hexmake file that does not parse still reports an error in
@@ -97,11 +100,11 @@ fn test_quiet_parse_error() {
         .arg("-q")
         .arg("unfinished")
         .assert()
-        .failure()
-        .stdout(predicates::str::starts_with(
+        .code(2)
+        .stderr(predicates::str::starts_with(
             "Could not parse Hexmake file:",
         ))
-        .stderr("");
+        .stdout("");
 }
 
 /// Clear the output directory and cache for one scenario
@@ -110,9 +113,12 @@ fn clean_test_dir(scenario: &str) {
     let _ = fs::remove_dir_all(format!("integration-tests/quiet_option/{scenario}/.hex"));
 }
 
-/// A command for running `hexmake`
+/// A command for running `hexmake`, unaffected by the developer's own
+/// HEXMAKE_PROGRESS setting
 fn hexmake_command() -> Command {
-    Command::new(cargo_bin!())
+    let mut command = Command::new(cargo_bin!());
+    command.env_remove("HEXMAKE_PROGRESS");
+    command
 }
 
 /// Extensions to Command for this test

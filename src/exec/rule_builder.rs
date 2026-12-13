@@ -1,21 +1,20 @@
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::Instant;
 use std::{env, io};
 
 use crate::ast::hexmake_file::HexRule;
-use crate::exec::command_logger::CommandLogger;
+use crate::console::Console;
 use crate::exec::work_dir::WorkDirManager;
-use crate::quiet::{Quiet, info};
 
 /// Build the given rule right now. Assume that all of its
 /// dependencies have been built and are available in `out`.
 pub fn build_rule(
     rule: &HexRule,
     work_dir: &WorkDirManager,
-    command_logger: &CommandLogger,
+    console: &Console,
     env_vars: &Arc<BTreeMap<Arc<String>, Arc<String>>>,
-    quiet: Quiet,
 ) -> io::Result<()> {
     let rule_name = &rule.name;
 
@@ -35,7 +34,8 @@ pub fn build_rule(
     let shell = env::var("SHELL").unwrap_or("sh".to_string());
 
     for command in &rule.commands {
-        info!(quiet, "[{rule_name}] Running: {}", command);
+        console.command_started(rule_name, command);
+        let start = Instant::now();
 
         // Spawn the command and buffer its output
         let output = Command::new(&shell)
@@ -49,13 +49,13 @@ pub fn build_rule(
             .output()?;
 
         // Print output
-        command_logger.log_output(&output, rule_name)?;
+        console.command_finished(rule_name, command, &output, start.elapsed());
 
         if !output.status.success() {
             // Leave the work directory intact for inspection on failure
             let work_dir_path = work_dir.root();
             return Err(io::Error::other(format!(
-                "Command failed!\n  Command: {command}\n  Work directory: {work_dir_path}"
+                "Command failed!\n  Work directory: {work_dir_path}"
             )));
         }
     }

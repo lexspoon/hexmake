@@ -3,21 +3,20 @@ use std::thread::spawn;
 use std::{fs, io};
 
 use crate::cache::build_cache::BuildCache;
-use crate::exec::command_logger::CommandLogger;
+use crate::console::{Console, TICK_INTERVAL};
 use crate::exec::rule_builder::build_rule;
 use crate::exec::work_dir::WorkDirManager;
 use crate::exec::work_list::WorkList;
 use crate::graph::planner::BuildPlan;
 use crate::graph::task::Task;
-use crate::quiet::{Quiet, info};
 
 /// Run a build plan to completion.
 pub fn conduct_build(
     plan: &BuildPlan,
     build_cache: &Arc<BuildCache>,
-    quiet: Quiet,
+    console: &'static Console,
 ) -> Result<(), io::Error> {
-    let command_logger = CommandLogger::new(quiet);
+    let _build_guard = console.start_build(plan.tasks.len());
 
     fs::create_dir_all("out")?;
 
@@ -39,20 +38,10 @@ pub fn conduct_build(
         let work_list = work_list.clone();
         let work_list_condvar = work_list_condvar.clone();
         let build_cache = build_cache.clone();
-        let command_logger = command_logger.clone();
-        spawn(move || {
-            run_worker(
-                i,
-                work_list,
-                work_list_condvar,
-                build_cache,
-                &command_logger,
-                quiet,
-            )
-        });
+        spawn(move || run_worker(i, work_list, work_list_condvar, build_cache, console));
     }
 
-    wait_for_workers(work_list, work_list_condvar)?;
+    wait_for_workers(work_list, work_list_condvar, console)?;
     build_cache.maybe_gc()?;
 
     Ok(())
@@ -65,8 +54,7 @@ fn run_worker(
     work_list: Arc<Mutex<WorkList>>,
     work_list_condvar: Arc<Condvar>,
     build_cache: Arc<BuildCache>,
-    command_logger: &CommandLogger,
-    quiet: Quiet,
+    console: &Console,
 ) {
     let work_dir = WorkDirManager::new(worker_id);
 
@@ -78,8 +66,7 @@ fn run_worker(
         };
         let mut task = task.lock().unwrap();
 
-        let build_result =
-            check_cache_or_build_now(&mut task, &build_cache, &work_dir, command_logger, quiet);
+        let build_result = check_cache_or_build_now(&mut task, &build_cache, &work_dir, console);
 
         // Remove from running tasks
         let mut work_list = work_list.lock().unwrap();
@@ -87,7 +74,7 @@ fn run_worker(
 
         // Shut down if an error happened
         if let Err(error) = build_result {
-            println!("[{}] {error}", task.rule_name());
+            console.rule_failed(&task.rule_name(), &error);
 
             work_list.error_occurred = true;
             work_list.pending_tasks.clear();
@@ -114,20 +101,14 @@ fn check_cache_or_build_now(
     task: &mut Task,
     build_cache: &Arc<BuildCache>,
     work_dir: &WorkDirManager,
-    command_logger: &CommandLogger,
-    quiet: Quiet,
+    console: &Console,
 ) -> Result<(), io::Error> {
     if build_cache.retrieve_outputs(&task.rule)? {
-        info!(quiet, "[{}] Retrieved outputs from cache", task.rule.name);
+        console.rule_cached(&task.rule.name);
     } else {
-        build_rule(
-            &task.rule,
-            work_dir,
-            command_logger,
-            build_cache.env(),
-            quiet,
-        )?;
+        build_rule(&task.rule, work_dir, console, build_cache.env())?;
         build_cache.insert_outputs(&task.rule)?;
+        console.rule_finished(&task.rule.name);
     }
 
     task.build_finished();
@@ -168,13 +149,19 @@ fn get_task_from_worklist(
 
 /// Wait for all workers to be finished. This is done by
 /// checking the work list for active and pending work.
+/// While waiting, keep the console's running times up to date.
 fn wait_for_workers(
     work_list: Arc<Mutex<WorkList>>,
     work_list_condvar: Arc<Condvar>,
+    console: &Console,
 ) -> Result<(), io::Error> {
     let mut work_list = work_list.lock().unwrap();
     while !work_list.pending_tasks.is_empty() || !work_list.running_tasks.is_empty() {
-        work_list = work_list_condvar.wait(work_list).unwrap();
+        work_list = work_list_condvar
+            .wait_timeout(work_list, TICK_INTERVAL)
+            .unwrap()
+            .0;
+        console.tick();
     }
 
     if work_list.error_occurred {

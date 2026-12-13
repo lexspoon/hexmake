@@ -24,6 +24,18 @@ impl Display for Error {
     }
 }
 
+impl Error {
+    /// The process exit code for this error: 2 for a bad request, the same
+    /// as a bad command-line argument, and 1 for anything else, such as
+    /// a failed build
+    pub fn exit_code(&self) -> i32 {
+        match self {
+            Error::BadRequest(_) => 2,
+            Error::Io(_) => 1,
+        }
+    }
+}
+
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Error {
         Error::Io(error)

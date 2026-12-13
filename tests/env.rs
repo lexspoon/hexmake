@@ -35,9 +35,12 @@ fn test_env_is_limited_to_declared_vars() {
     );
 }
 
-/// A command for running `hexmake`
+/// A command for running `hexmake`, unaffected by the developer's own
+/// HEXMAKE_PROGRESS setting
 fn hexmake_command() -> Command {
-    Command::new(cargo_bin!())
+    let mut command = Command::new(cargo_bin!());
+    command.env_remove("HEXMAKE_PROGRESS");
+    command
 }
 
 /// Extensions to Command for this test

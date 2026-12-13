@@ -16,7 +16,7 @@ fn test_cache_extract_empty_out() {
         .arg("main")
         .assert()
         .success()
-        .stdout(is_match(".main. Running: cc -o out/c/main out/c/lib.o out/c/main.o").unwrap());
+        .stderr(is_match(".main. Running: cc -o out/c/main out/c/lib.o out/c/main.o").unwrap());
 
     // Run main
     main_command()
@@ -36,7 +36,7 @@ fn test_cache_extract_empty_out() {
         .arg("main")
         .assert()
         .success()
-        .stdout(is_match(".main. Retrieved outputs from cache").unwrap());
+        .stderr(is_match(".main. Used cached results").unwrap());
 
     // Run it again
     main_command()
@@ -48,9 +48,12 @@ fn test_cache_extract_empty_out() {
         .stdout("Sum: 7\n");
 }
 
-/// A command for running `hexmake`
+/// A command for running `hexmake`, unaffected by the developer's own
+/// HEXMAKE_PROGRESS setting
 fn hexmake_command() -> Command {
-    Command::new(cargo_bin!())
+    let mut command = Command::new(cargo_bin!());
+    command.env_remove("HEXMAKE_PROGRESS");
+    command
 }
 
 /// A command for running the main program that is built in this example
