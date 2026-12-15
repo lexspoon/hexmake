@@ -314,7 +314,16 @@ impl Console {
         out.push_str(text);
         if self.mode.is_live() {
             let (width, height) = terminal_size();
-            let lines = status_lines(state, Instant::now(), width, height);
+            let mut lines = status_lines(state, Instant::now(), width, height);
+            // The last line is the "[status]" line. Show it in inverse
+            // video, so it stands apart from the log above it. The running
+            // lines above it are dimmed, so they read as temporary.
+            if let Some((last, running)) = lines.split_last_mut() {
+                *last = inverse_bar(last, width);
+                for line in running {
+                    *line = dim(line);
+                }
+            }
             out.push_str(&lines.join("\n"));
             state.lines_drawn = lines.len();
             state.last_draw = Instant::now();
@@ -420,11 +429,16 @@ fn status_lines(state: &ConsoleState, now: Instant, width: usize, height: usize)
     lines.iter().map(|line| fit_line(line, width)).collect()
 }
 
+/// The most characters to put on one terminal row. One column is left
+/// free, so that the cursor never wraps.
+fn max_line_length(width: usize) -> usize {
+    width.saturating_sub(1).max(4)
+}
+
 /// Make a line fit on one terminal row: turn control characters such as
 /// newlines into spaces, and shorten it with "..." if it is too wide.
-/// One column is left free, so that the cursor never wraps.
 fn fit_line(line: &str, width: usize) -> String {
-    let max = width.saturating_sub(1).max(4);
+    let max = max_line_length(width);
     let line: String = line
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -436,6 +450,19 @@ fn fit_line(line: &str, width: usize) -> String {
         short.push_str("...");
         short
     }
+}
+
+/// Show a line that already fits the terminal as a bar in inverse video:
+/// pad it with spaces to the full usable width, so the bar spans the
+/// terminal, and switch inverse video on before it and off after it
+fn inverse_bar(line: &str, width: usize) -> String {
+    let padding = max_line_length(width).saturating_sub(line.chars().count());
+    format!("\x1b[7m{line}{}\x1b[27m", " ".repeat(padding))
+}
+
+/// Show a line in dim text: faint on before it, normal intensity after it
+fn dim(line: &str) -> String {
+    format!("\x1b[2m{line}\x1b[22m")
 }
 
 /// The width and height of the terminal that stderr goes to
@@ -563,6 +590,19 @@ mod tests {
         assert_eq!(fit_line("exactly9!", 10), "exactly9!");
         assert_eq!(fit_line("exactly10!", 10), "exactl...");
         assert_eq!(fit_line("two\nlines\ttab", 80), "two lines tab");
+    }
+
+    #[test]
+    fn test_dim() {
+        assert_eq!(dim("[rule] Running"), "\x1b[2m[rule] Running\x1b[22m");
+    }
+
+    #[test]
+    fn test_inverse_bar() {
+        // Padded to one less than the width
+        assert_eq!(inverse_bar("abc", 10), "\x1b[7mabc      \x1b[27m");
+        // A line that already fills the row gets no padding
+        assert_eq!(inverse_bar("123456789", 10), "\x1b[7m123456789\x1b[27m");
     }
 
     #[test]

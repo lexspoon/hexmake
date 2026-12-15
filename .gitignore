@@ -8,5 +8,6 @@ out
 # Rust
 /target
 
-# Other
+# Local files that should not be pushed
 /notes
+/tmp

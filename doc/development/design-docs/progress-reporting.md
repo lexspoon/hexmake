@@ -121,6 +121,20 @@ otherwise. Also fall back to `plain` when TERM=dumb.
 Redraw on events, such as a rule starting or finishing, and at most
 about 10 times a second, to avoid flicker.
 
+Draw the "[status]" line in inverse video (`ESC [ 7 m` before it and
+`ESC [ 27 m` after it), padded with spaces to the width of the terminal,
+so it forms a solid bar. The bar separates the log above it from the
+status area, which is otherwise easy to blur together at a glance.
+Inverse video is not color: it swaps whatever foreground and background
+colors the terminal uses, so it works with light and dark themes alike,
+and NO_COLOR does not turn it off.
+
+Draw the running lines, and the "... and N more running" line, dimmed
+(`ESC [ 2 m` before and `ESC [ 22 m` after), so they read as temporary
+next to the normal-weight log lines that stay. Like inverse video,
+dimming is not color. A few terminals ignore it, which is harmless: the
+lines are then simply drawn at normal intensity.
+
 Switch to stderr to match Unix conventions.
 
 
